@@ -2,7 +2,7 @@
     # upgrade-testing branch: data files below are commented out - this branch installs
     # functions only, no data is seeded.
     "name": "Jinasena : Module : MRP",
-    "version": "17.0.0.0.70",
+    "version": "17.0.0.0.71",
     "summary": "Studio-to-Python port for BugFix-MRP",
     "author": "Jinasena Agricultural Machinery (Pvt) Ltd.",
     "category": "Manufacturing",
@@ -73,11 +73,11 @@
     #   * models/mrp_bom_general_cost.py  (13 fields, 1605 rows)
     # Model names truncated to 24 chars per Studio quirk (_cos not _cost
     # for material + overhead). Each child has 2 parent M2Os:
-    # x_studio_bom_*_cost_ids (-> mrp.bom, cascade) and
-    # x_studio_prod_bom_*_cost_ids (-> mrp.production, cascade), plus
+    # bom_*_cost_ids (-> mrp.bom, cascade) and
+    # prod_bom_*_cost_ids (-> mrp.production, cascade), plus
     # operation_id, prod_bom_line_id refs.
     #   * models/mrp_bom.py: 4 TODO O2Ms un-TODO'd with proper inverse
-    #     names (direct_general_cost, x_studio_one2many_field_
+    #     names (direct_general_cost, one2many_field_
     #     4rhw9/bOopH/jPlQP -- names verbatim from Studio).
     #   * models/mrp_production.py: 4 TODO O2Ms un-TODO'd similarly
     #     (direct_general_cost, direct_material_cost,
@@ -125,7 +125,7 @@
     #   * 3945 mrp.bom form: "Update Cost" button in header (references 1057).
     #   * 3946 mrp.production form: 3 buttons + 6 button-attribute overrides
     #     (Mass Produce/Update/Cancel Serial). References 1147, 2534, 3202.
-    #     7 sentinel <field invisible="1"/> injected for x_studio_* fields
+    #     7 sentinel <field invisible="1"/> injected for Studio fields
     #     referenced in modifier expressions.
     #   * 3953 mrp.workorder tablet form: RESTORED from v0.0.18 rollback.
     #     Enabled by new BugFix-Stock dep -- stock.lot.production_id
