@@ -7,7 +7,7 @@ class MrpWorkcenter(models.Model):
     employee = fields.Many2one("hr.employee")
     employees = fields.Many2many(
         "hr.employee",
-        "mrp_workcenter_x_studio_employees_rel",
+        "mrp_workcenter_employees_rel",
         "mrp_id",
         "hr_employee_id",
     )
@@ -20,7 +20,7 @@ class MrpWorkcenter(models.Model):
     labour_idle_cost_per_hour = fields.Float(readonly=True, store=False)
     many2many_field_j1rG7 = fields.Many2many(
         "res.users",
-        "mrp_workcenter_x_studio_many2many_field_j1rG7_rel",
+        "mrp_workcenter_many2many_field_j1rg7_rel",
         "mrp_id",
         "res_users_id",
         string="Users",

@@ -17,8 +17,8 @@ class XMaterialRequestM(models.Model):
         string="New Lines",
     )
     name = fields.Char(string="Description", required=True)
-    accounting_company_id = fields.Many2one("res.company", string="Company")
-    accounting_currency_id = fields.Many2one("res.currency", string="Currency")
+    accounting_company_id = fields.Many2one("res.company", string="Company", default=lambda self: self.env.company)
+    accounting_currency_id = fields.Many2one("res.currency", string="Currency", default=lambda self: self.env.company.currency_id)
     date = fields.Date()
     date_start = fields.Datetime(string="Start Date")
     date_stop = fields.Datetime(string="End Date")
@@ -32,12 +32,12 @@ class XMaterialRequestM(models.Model):
     partner_phone = fields.Char(string="Phone")
     custom_reports_priority = fields.Boolean(string="High Priority")
     sequence = fields.Integer()
-    stage_id = fields.Many2one("material_request_m_stage", required=True)
+    stage_id = fields.Many2one("material_request_m_stage", required=True, default=lambda self: self.env["material_request_m_stage"].search([], order="sequence, id", limit=1))
     tag_ids = fields.Many2many(
         "material_request_m_tag",
-        "x_material_request_m_x_studio_tag_ids_rel",
-        "x_id",
-        "x_material_request_m_tag_id",
+        "material_request_m_tag_ids_rel",
+        "material_request_m_id",
+        "material_request_m_tag_id",
         string="Tags",
     )
     user_id = fields.Many2one("res.users", string="Responsible")
