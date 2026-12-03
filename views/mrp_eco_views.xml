@@ -43,6 +43,10 @@
                     <attribute name="invisible">(type in ('routing', 'product')) or (type in ['routing', 'product'])</attribute>
                     <attribute name="readonly">(state != 'confirmed') or (((item_approved != True) and (type == 'bom')) or (state != 'confirmed'))</attribute>
                     <attribute name="required">(type in ('bom', 'both')) or (type in ['bom', 'both'])</attribute>
+                    <!-- Keep the BoM filled in from the product even while it is read-only
+                         (not approved yet): read-only fields are otherwise not saved, which
+                         left ECOs without a BoM and crashed Start Revision. -->
+                    <attribute name="force_save">1</attribute>
                 </xpath>
                 <xpath expr="//field[@name='bom_id']" position="after">
                     <field name="error" string="Error" force_save="True" readonly="1" invisible="((item_approved == True) and (type == 'bom')) or ((product_tmpl_id == False) or (type == 'product'))"/>
