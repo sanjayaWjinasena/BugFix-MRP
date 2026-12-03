@@ -1,4 +1,4 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class XMrpBomLabourCost(models.Model):
@@ -20,9 +20,18 @@ class XMrpBomLabourCost(models.Model):
     bom_labour_cost_ids = fields.Many2one(
         "mrp.bom", string="BOM Labour Cost", ondelete="set null"
     )
-    cost = fields.Float(string="Cost/Hour")
-    cost_ot = fields.Float(string="Cost/Hour(OT)")
-    cost_without_ot = fields.Float(string="Cost/Hour(Labour Cost)")
+    cost = fields.Float(
+        string="Cost/Hour", compute="_compute_costs", store=True, readonly=True
+    )
+    cost_ot = fields.Float(
+        string="Cost/Hour(OT)", compute="_compute_costs", store=True, readonly=True
+    )
+    cost_without_ot = fields.Float(
+        string="Cost/Hour(Labour Cost)",
+        compute="_compute_costs",
+        store=True,
+        readonly=True,
+    )
     accounting_currency_id = fields.Many2one("res.currency", string="Currency")
     operation_id = fields.Many2one("mrp.routing.workcenter", ondelete="cascade")
     planned_qty = fields.Float(string="Planned Hour")
@@ -33,12 +42,47 @@ class XMrpBomLabourCost(models.Model):
         "mrp.workorder", string="Prod. BOM Line ID", ondelete="cascade"
     )
     sequence = fields.Integer()
-    total_actual_cost = fields.Float()
-    total_actual_cost_ot = fields.Float(string="Total Actual Cost (OT)")
-    total_actual_cost_without_ot = fields.Float(
-        string="Total Actual Cost (Labour Cost)"
+    total_actual_cost = fields.Float(
+        compute="_compute_total_actual_costs", store=True, readonly=True
     )
-    total_cost = fields.Float()
+    total_actual_cost_ot = fields.Float(
+        string="Total Actual Cost (OT)",
+        compute="_compute_total_actual_costs",
+        store=True,
+        readonly=True,
+    )
+    total_actual_cost_without_ot = fields.Float(
+        string="Total Actual Cost (Labour Cost)",
+        compute="_compute_total_actual_costs",
+        store=True,
+        readonly=True,
+    )
+    total_cost = fields.Float(compute="_compute_total_cost", store=True, readonly=True)
+
+    # Ported from the Clear-DB Studio computes (same depends): the OT rate wins
+    # when the work center has one, else the plain labour rate.
+    @api.depends("operation_id")
+    def _compute_costs(self):
+        for rec in self:
+            workcenter = rec.operation_id.workcenter_id
+            rec.cost_ot = workcenter.ot_cost_per_hour
+            rec.cost_without_ot = workcenter.labour_cost_hour
+            if workcenter.ot_cost_per_hour > 0.0:
+                rec.cost = workcenter.ot_cost_per_hour
+            else:
+                rec.cost = workcenter.labour_cost_hour
+
+    @api.depends("actual_qty", "cost", "cost_ot", "cost_without_ot")
+    def _compute_total_actual_costs(self):
+        for rec in self:
+            rec.total_actual_cost = rec.actual_qty * rec.cost
+            rec.total_actual_cost_ot = rec.actual_qty * rec.cost_ot
+            rec.total_actual_cost_without_ot = rec.actual_qty * rec.cost_without_ot
+
+    @api.depends("planned_qty", "cost")
+    def _compute_total_cost(self):
+        for rec in self:
+            rec.total_cost = rec.planned_qty * rec.cost
 
 
 class XMrpBomLabourCostGap(models.Model):

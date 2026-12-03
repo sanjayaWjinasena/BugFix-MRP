@@ -30,10 +30,16 @@ class MrpProduction(models.Model):
     finished_product_location = fields.Many2one("stock.location")
     finished_products_location_updated = fields.Boolean()
     grand_total_actual_cost_1 = fields.Float(
-        string="Grand Total (Actual Cost)", readonly=True
+        string="Grand Total (Actual Cost)",
+        compute="_compute_grand_total_actual_cost_1",
+        store=True,
+        readonly=True,
     )
     grand_total_planned_cost = fields.Float(
-        string="Grand Total (Planned Cost)", readonly=True
+        string="Grand Total (Planned Cost)",
+        compute="_compute_grand_total_planned_cost",
+        store=True,
+        readonly=True,
     )
     mark_as_done_validation = fields.Text(string="Mark as Done Validation")
     mass_produced = fields.Boolean()
@@ -49,34 +55,70 @@ class MrpProduction(models.Model):
         string="Direct Overhead Cost",
     )
     original_mo = fields.Char(string="Original MO")
-    ot_applicable = fields.Boolean(string="OT  Applicable", readonly=True, store=False)
+    ot_applicable = fields.Boolean(
+        string="OT  Applicable",
+        readonly=True,
+        store=False,
+        compute="_compute_ot_applicable",
+    )
     pro_bom_total_general_cost = fields.Float(
-        string="Total General Cost", readonly=True
+        string="Total General Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
     process_error = fields.Text()
     prod_bom_total_actual_labour_cost = fields.Float(
-        string="Total Actual Labour Cost", readonly=True
+        string="Total Actual Labour Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
     prod_bom_total_actual_labour_cost_ot = fields.Float(
-        string="Total Actual Labour Cost (OT)", readonly=True
+        string="Total Actual Labour Cost (OT)",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
     prod_bom_total_actual_labour_cost_without_ot = fields.Float(
-        string="Total Actual Labour Cost (Without OT)", readonly=True
+        string="Total Actual Labour Cost (Without OT)",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
     prod_bom_total_actual_material_cost = fields.Float(
-        string="Total  Actual Material Cost", readonly=True
+        string="Total  Actual Material Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
     prod_bom_total_actual_overhead_cost = fields.Float(
-        string="Total Actual Overhead Cost", readonly=True
+        string="Total Actual Overhead Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
-    prod_bom_total_labour_cost = fields.Float(string="Total Labour Cost", readonly=True)
+    prod_bom_total_labour_cost = fields.Float(
+        string="Total Labour Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
+    )
     prod_bom_total_material_cost = fields.Float(
-        string="Total Material Cost", readonly=True
+        string="Total Material Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
     prod_bom_total_overhead_cost = fields.Float(
-        string="Total Overhead Cost", readonly=True
+        string="Total Overhead Cost",
+        compute="_compute_cost_totals",
+        store=True,
+        readonly=True,
     )
-    quantity_validation = fields.Boolean(readonly=True, store=False)
+    quantity_validation = fields.Boolean(
+        readonly=True, store=False, compute="_compute_quantity_validation"
+    )
     report_type_m_wip = fields.Many2one(
         "sales_report_type", string="Report Type (M-WIP)"
     )
@@ -91,7 +133,9 @@ class MrpProduction(models.Model):
         string="Super User (Melt Items)", readonly=True
     )
     temp_location = fields.Boolean(readonly=True)
-    total_actual_general_cost = fields.Float(readonly=True)
+    total_actual_general_cost = fields.Float(
+        compute="_compute_cost_totals", store=True, readonly=True
+    )
     tracked_item = fields.Boolean(
         readonly=True,
         store=False,
@@ -116,6 +160,89 @@ class MrpProduction(models.Model):
             if rec.location_src_id.id != rec.location_dest_id.id:
                 val = True
             rec.source_validate = val
+
+    # Costing computes ported from Clear-DB Studio (one Studio compute per total,
+    # merged here; the depends are the union of theirs). Without them every total
+    # stayed 0, and "Work Center Costing Model - Update Journal Entries" wrote that
+    # 0 into the finished-goods valuation entry of each MO.
+    @api.depends(
+        "direct_material_cost.total_cost",
+        "direct_material_cost.total_actual_cost",
+        "one2many_field_Fzcvl.total_cost",
+        "one2many_field_Fzcvl.total_actual_cost",
+        "one2many_field_Fzcvl.total_actual_cost_ot",
+        "one2many_field_Fzcvl.total_actual_cost_without_ot",
+        "one2many_field_vg1OS.total_cost",
+        "one2many_field_vg1OS.total_actual_cost",
+        "direct_general_cost.total_cost",
+        "direct_general_cost.total_actual_cost",
+    )
+    def _compute_cost_totals(self):
+        for rec in self:
+            material = rec.direct_material_cost
+            labour = rec.one2many_field_Fzcvl
+            overhead = rec.one2many_field_vg1OS
+            general = rec.direct_general_cost
+            rec.prod_bom_total_material_cost = sum(material.mapped("total_cost"))
+            rec.prod_bom_total_actual_material_cost = sum(
+                material.mapped("total_actual_cost")
+            )
+            rec.prod_bom_total_labour_cost = sum(labour.mapped("total_cost"))
+            rec.prod_bom_total_actual_labour_cost = sum(
+                labour.mapped("total_actual_cost")
+            )
+            rec.prod_bom_total_actual_labour_cost_ot = sum(
+                labour.mapped("total_actual_cost_ot")
+            )
+            rec.prod_bom_total_actual_labour_cost_without_ot = sum(
+                labour.mapped("total_actual_cost_without_ot")
+            )
+            rec.prod_bom_total_overhead_cost = sum(overhead.mapped("total_cost"))
+            rec.prod_bom_total_actual_overhead_cost = sum(
+                overhead.mapped("total_actual_cost")
+            )
+            rec.pro_bom_total_general_cost = sum(general.mapped("total_cost"))
+            rec.total_actual_general_cost = sum(general.mapped("total_actual_cost"))
+
+    @api.depends(
+        "prod_bom_total_actual_material_cost",
+        "prod_bom_total_actual_labour_cost",
+        "prod_bom_total_actual_overhead_cost",
+        "total_actual_general_cost",
+    )
+    def _compute_grand_total_actual_cost_1(self):
+        for rec in self:
+            rec.grand_total_actual_cost_1 = (
+                rec.prod_bom_total_actual_material_cost
+                + rec.prod_bom_total_actual_labour_cost
+                + rec.prod_bom_total_actual_overhead_cost
+                + rec.total_actual_general_cost
+            )
+
+    @api.depends(
+        "prod_bom_total_material_cost",
+        "prod_bom_total_labour_cost",
+        "prod_bom_total_overhead_cost",
+        "pro_bom_total_general_cost",
+    )
+    def _compute_grand_total_planned_cost(self):
+        for rec in self:
+            rec.grand_total_planned_cost = (
+                rec.prod_bom_total_material_cost
+                + rec.prod_bom_total_labour_cost
+                + rec.prod_bom_total_overhead_cost
+                + rec.pro_bom_total_general_cost
+            )
+
+    @api.depends("workorder_ids")
+    def _compute_ot_applicable(self):
+        for rec in self:
+            rec.ot_applicable = any(rec.workorder_ids.mapped("ot_applicable"))
+
+    @api.depends("qty_producing")
+    def _compute_quantity_validation(self):
+        for rec in self:
+            rec.quantity_validation = rec.qty_producing == 0
 
     @api.model
     def _get_view(self, view_id=None, view_type="form", **options):
