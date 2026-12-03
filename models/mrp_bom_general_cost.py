@@ -1,4 +1,4 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class XMrpBomGeneralCost(models.Model):
@@ -19,7 +19,9 @@ class XMrpBomGeneralCost(models.Model):
     bom_general_cost_ids = fields.Many2one(
         "mrp.bom", string="BOM General Cost", ondelete="set null"
     )
-    cost = fields.Float(string="Cost/Hour")
+    cost = fields.Float(
+        string="Cost/Hour", compute="_compute_cost", store=True, readonly=True
+    )
     accounting_currency_id = fields.Many2one("res.currency", string="Currency")
     operation_id = fields.Many2one("mrp.routing.workcenter", ondelete="cascade")
     planned_qty = fields.Float(string="Planned Hour")
@@ -30,8 +32,26 @@ class XMrpBomGeneralCost(models.Model):
         "mrp.workorder", string="Prod. BOM Line ID", ondelete="cascade"
     )
     sequence = fields.Integer()
-    total_actual_cost = fields.Float()
-    total_cost = fields.Float()
+    total_actual_cost = fields.Float(
+        compute="_compute_total_actual_cost", store=True, readonly=True
+    )
+    total_cost = fields.Float(compute="_compute_total_cost", store=True, readonly=True)
+
+    # Ported from the Clear-DB Studio computes (same depends).
+    @api.depends("operation_id")
+    def _compute_cost(self):
+        for rec in self:
+            rec.cost = rec.operation_id.workcenter_id.general_cost_hour
+
+    @api.depends("actual_qty", "cost")
+    def _compute_total_actual_cost(self):
+        for rec in self:
+            rec.total_actual_cost = rec.actual_qty * rec.cost
+
+    @api.depends("planned_qty", "cost")
+    def _compute_total_cost(self):
+        for rec in self:
+            rec.total_cost = rec.planned_qty * rec.cost
 
 
 class XMrpBomGeneralCostGap(models.Model):
