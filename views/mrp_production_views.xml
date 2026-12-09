@@ -494,4 +494,30 @@
             </data>
         </field>
     </record>
+    <!-- Produce / Produce All only when every transfer bringing the components is done
+         (or cancelled): the components are brought for this order. button_mark_done
+         refuses it too. All four Odoo buttons; their own conditions are kept. -->
+    <record id="view_mrp_production_form_supply_done" model="ir.ui.view">
+        <field name="name">mrp.production.form.supply.done</field>
+        <field name="model">mrp.production</field>
+        <field name="priority">100</field>
+        <field name="inherit_id" ref="mrp.mrp_production_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='move_raw_ids']" position="before">
+                <field name="supply_transfers_done" invisible="1"/>
+            </xpath>
+            <xpath expr="(//header/button[@name='button_mark_done'])[1]" position="attributes">
+                <attribute name="invisible" add="not supply_transfers_done" separator=" or "/>
+            </xpath>
+            <xpath expr="(//header/button[@name='button_mark_done'])[2]" position="attributes">
+                <attribute name="invisible" add="not supply_transfers_done" separator=" or "/>
+            </xpath>
+            <xpath expr="(//header/button[@name='button_mark_done'])[3]" position="attributes">
+                <attribute name="invisible" add="not supply_transfers_done" separator=" or "/>
+            </xpath>
+            <xpath expr="(//header/button[@name='button_mark_done'])[4]" position="attributes">
+                <attribute name="invisible" add="not supply_transfers_done" separator=" or "/>
+            </xpath>
+        </field>
+    </record>
 </odoo>

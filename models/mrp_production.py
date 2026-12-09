@@ -1,4 +1,5 @@
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 # MO header buttons hidden for now (bug sheet, Manufacturing row 7,
 # 20/Oct: "Temporarily remove these buttons"). Matched by button name
@@ -118,6 +119,14 @@ class MrpProduction(models.Model):
     )
     quantity_validation = fields.Boolean(
         readonly=True, store=False, compute="_compute_quantity_validation"
+    )
+    supply_transfers_done = fields.Boolean(
+        string="Component Transfers Done",
+        compute="_compute_supply_transfers_done",
+        help="Every transfer bringing this order's components (the moves feeding its "
+        "component lines) is done or cancelled. Until then it cannot be produced: "
+        "the components are brought for this order, so stock already in the "
+        "components location is not consumed instead.",
     )
     report_type_m_wip = fields.Many2one(
         "sales_report_type", string="Report Type (M-WIP)"
@@ -243,6 +252,34 @@ class MrpProduction(models.Model):
     def _compute_quantity_validation(self):
         for rec in self:
             rec.quantity_validation = rec.qty_producing == 0
+
+    def _pending_supply_moves(self):
+        """Moves feeding the component lines that are not done or cancelled."""
+        return self.move_raw_ids.move_orig_ids.filtered(
+            lambda m: m.state not in ("done", "cancel")
+        )
+
+    @api.depends("move_raw_ids.move_orig_ids.state")
+    def _compute_supply_transfers_done(self):
+        for rec in self:
+            rec.supply_transfers_done = not rec._pending_supply_moves()
+
+    def button_mark_done(self):
+        for rec in self:
+            pending = rec._pending_supply_moves()
+            if pending:
+                transfers = ", ".join(
+                    sorted(set(pending.picking_id.mapped("name")))
+                ) or ", ".join(pending.mapped("reference"))
+                raise UserError(
+                    _(
+                        "%(mo)s cannot be produced yet: its components are still "
+                        "on the way. Validate these transfers first: %(transfers)s",
+                        mo=rec.name,
+                        transfers=transfers,
+                    )
+                )
+        return super().button_mark_done()
 
     @api.model
     def _get_view(self, view_id=None, view_type="form", **options):
