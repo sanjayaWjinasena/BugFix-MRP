@@ -1,5 +1,9 @@
+import logging
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
 
 # MO header buttons hidden for now (bug sheet, Manufacturing row 7,
 # 20/Oct: "Temporarily remove these buttons"). Matched by button name
@@ -44,6 +48,15 @@ class MrpProduction(models.Model):
     )
     mark_as_done_validation = fields.Text(string="Mark as Done Validation")
     mass_produced = fields.Boolean()
+    jin_batch_serial_ids = fields.Many2many(
+        "stock.lot",
+        string="Batch Serial Numbers",
+        compute="_compute_jin_batch_serial_ids",
+        help="Serial numbers the Mass Produce Serial Nos wizard generated for this "
+        "order's batch (same product, company and Original MO) that are not yet "
+        "used: not the serial being produced by another order of the batch, not "
+        "in a done stock move and not in stock.",
+    )
     melt_item = fields.Boolean(readonly=True)
     one2many_field_Fzcvl = fields.One2many(
         "mrp_bom_labour_cost",
@@ -264,7 +277,158 @@ class MrpProduction(models.Model):
         for rec in self:
             rec.supply_transfers_done = not rec._pending_supply_moves()
 
+    # Mass-produced batches (bug sheet, Manufacturing rows 11 and 12). The Mass Produce
+    # Serial Nos wizard pre-creates the serials of a batch with production_order =
+    # the order's Original MO; each backorder of the batch produces one of them.
+    def _jin_batch_lots(self):
+        """Serials generated for this order's batch, used or not."""
+        self.ensure_one()
+        if not (self.mass_produced and self.original_mo and self.product_id):
+            return self.env["stock.lot"]
+        return self.env["stock.lot"].search(
+            [
+                ("product_id", "=", self.product_id.id),
+                ("company_id", "=", self.company_id.id),
+                ("production_order", "=", self.original_mo),
+            ]
+        )
+
+    def _jin_used_lots(self, lots, exclude_productions=None, any_move_line=False):
+        """The part of ``lots`` already used: the serial being produced by a
+        non-cancelled order (other than ``exclude_productions``), in a done stock
+        move line (any move line with ``any_move_line``) or in stock."""
+        if not lots:
+            return lots
+        production_domain = [
+            ("lot_producing_id", "in", lots.ids),
+            ("state", "!=", "cancel"),
+        ]
+        if exclude_productions:
+            production_domain.append(("id", "not in", exclude_productions.ids))
+        move_line_domain = [("lot_id", "in", lots.ids)]
+        if not any_move_line:
+            move_line_domain.append(("state", "=", "done"))
+        quant_domain = [("lot_id", "in", lots.ids), ("quantity", ">", 0)]
+        used_ids = set(
+            self.env["mrp.production"].sudo().search(production_domain).lot_producing_id.ids
+            + self.env["stock.move.line"].sudo().search(move_line_domain).lot_id.ids
+            + self.env["stock.quant"].sudo().search(quant_domain).lot_id.ids
+        )
+        return lots.filtered(lambda lot: lot.id in used_ids)
+
+    @api.depends("mass_produced", "original_mo", "product_id", "company_id")
+    def _compute_jin_batch_serial_ids(self):
+        for rec in self:
+            lots = rec._jin_batch_lots()
+            rec.jin_batch_serial_ids = lots - rec._jin_used_lots(
+                lots, exclude_productions=rec._origin
+            )
+
+    def _jin_check_batch_serial(self):
+        """A mass-produced order produces one of its batch's unused serials."""
+        for rec in self:
+            if not (
+                rec.mass_produced
+                and rec.product_id.tracking == "serial"
+                and rec.lot_producing_id
+            ):
+                continue
+            if rec.lot_producing_id not in rec.jin_batch_serial_ids:
+                raise UserError(
+                    _(
+                        "%(mo)s cannot produce serial number %(lot)s: a mass-produced "
+                        "order must produce one of the serial numbers generated for "
+                        "batch %(batch)s that no other order has used. Select one of "
+                        "them in Lot/Serial Number.",
+                        mo=rec.name,
+                        lot=rec.lot_producing_id.name,
+                        batch=rec.original_mo or rec.name,
+                    )
+                )
+
+    def _jin_release_unused_serials(self, only_closed_batches=True):
+        """Delete the batch serials nothing used once the batch is closed.
+
+        Per mass-produced, serial-tracked order: when no order of its batch (same
+        Original MO, product and company) is still open (or always, with
+        ``only_closed_batches=False``), unlink the batch's serials that have no stock
+        move line, no stock and are not the serial being produced by a
+        non-cancelled order. Returns the number of serials deleted.
+        """
+        released = 0
+        seen = set()
+        for rec in self:
+            if not (
+                rec.mass_produced
+                and rec.original_mo
+                and rec.product_id.tracking == "serial"
+            ):
+                continue
+            key = (rec.original_mo, rec.product_id.id, rec.company_id.id)
+            if key in seen:
+                continue
+            seen.add(key)
+            batch = (
+                self.env["mrp.production"]
+                .sudo()
+                .search(
+                    [
+                        ("original_mo", "=", rec.original_mo),
+                        ("product_id", "=", rec.product_id.id),
+                        ("company_id", "=", rec.company_id.id),
+                    ]
+                )
+            )
+            if only_closed_batches and batch.filtered(
+                lambda mo: mo.state not in ("done", "cancel")
+            ):
+                continue
+            lots = (
+                self.env["stock.lot"]
+                .sudo()
+                .search(
+                    [
+                        ("production_order", "=", rec.original_mo),
+                        ("product_id", "=", rec.product_id.id),
+                        ("company_id", "=", rec.company_id.id),
+                        ("production_id", "in", batch.ids),
+                    ]
+                )
+            )
+            unused = lots - self._jin_used_lots(lots, any_move_line=True)
+            if not unused:
+                continue
+            names = unused.mapped("name")
+            unused.unlink()
+            released += len(names)
+            _logger.info(
+                "BugFix-MRP: batch %s (%s): deleted %s unused serial(s): %s",
+                rec.original_mo,
+                rec.product_id.display_name,
+                len(names),
+                ", ".join(names),
+            )
+        return released
+
+    def _jin_cancel_serial_nos(self):
+        """Cancel Serial Nos button: delete the unused serials of the batch."""
+        for rec in self:
+            if rec.state == "draft" and rec.lot_producing_id in rec._jin_batch_lots():
+                rec.lot_producing_id = False
+        self._jin_release_unused_serials(only_closed_batches=False)
+        for rec in self:
+            vals = {"serial_cancelled": True}
+            if rec.state == "draft":
+                vals["mass_produced"] = False
+            rec.write(vals)
+
+    def action_cancel(self):
+        res = super().action_cancel()
+        self._jin_release_unused_serials()
+        return res
+
     def button_mark_done(self):
+        self._jin_check_batch_serial()
         for rec in self:
             pending = rec._pending_supply_moves()
             if pending:
@@ -279,7 +443,11 @@ class MrpProduction(models.Model):
                         transfers=transfers,
                     )
                 )
-        return super().button_mark_done()
+        res = super().button_mark_done()
+        # "No Backorder" (and the last order of a batch) closes the batch: the
+        # serials generated for it but never produced are deleted.
+        self._jin_release_unused_serials()
+        return res
 
     @api.model
     def _get_view(self, view_id=None, view_type="form", **options):
