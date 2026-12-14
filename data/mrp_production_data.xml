@@ -22,11 +22,15 @@
     <field name="state">code</field>
     <field name="usage">base_automation</field>
     <field name="code"><![CDATA[if record.id:
-  if 	record.tracked_item == True and record.mass_produced == True:
-    size = len(record.name)
-    record['original_mo'] = record.name[:size - 4]
-  else:
-    record['original_mo'] = record.name
+  # Backorders of a mass-produced batch are named <original>-NNN: strip only that
+  # suffix, never 4 characters of a plain name (PW-JM/MO/00003 -> PW-JM/MO/0).
+  name = record.name or ''
+  original = name
+  if record.tracked_item == True and record.mass_produced == True:
+    if len(name) > 4 and name[-4] == '-' and name[-3:].isdigit():
+      original = name[:-4]
+  if record.original_mo != original:
+    record['original_mo'] = original
   ]]></field>
   </record>
   <record id="action_srm_auto_populate_report_type_in_production_order" model="ir.actions.server">
@@ -86,23 +90,19 @@ action = {
     <field name="state">code</field>
     <field name="usage">ir_actions_server</field>
     <field name="code"><![CDATA[if record.id:
-
-  company_id = env.context.get('allowed_company_ids', [env.user.company_id.id])[0]
-  company = env['res.company'].browse(company_id)
-
-  serial_no = env['stock.lot'].search([('production_id', '=', record.id),('company_id', '=', company.id)])
-  for lines in serial_no:
-    lines.unlink()
-  if record.state == 'draft':
-    record['mass_produced'] = False
-
-  record['serial_cancelled'] = True]]></field>
+  # Deletes only the batch serials nothing uses (no stock move line, no stock,
+  # not the serial being produced by another order); see
+  # mrp.production._jin_cancel_serial_nos.
+  record._jin_cancel_serial_nos()]]></field>
   </record>
   <!-- 20 automations ports for BugFix-MRP (auto-generated from Clear-DB snapshot) -->
   <record id="automation_47_update_original_mo_in_mo" model="base.automation">
     <field name="name">Update Original MO in MO</field>
     <field name="model_id" search="[('model', '=', 'mrp.production')]"/>
     <field name="trigger">on_create_or_write</field>
+    <!-- Clear-DB runs this on create only (trigger field create_date); without it
+         the action ran on every write and truncated original_mo. -->
+    <field name="trigger_field_ids" eval="[(6, 0, [ref('mrp.field_mrp_production__create_date')])]"/>
     <field name="active" eval="True"/>
     <field name="action_server_ids" eval="[(6, 0, [ref('action_update_original_mo_in_mo')])]"/>
   </record>
@@ -117,6 +117,9 @@ action = {
     <field name="name">PROJ - Mark as Done Validation</field>
     <field name="model_id" search="[('model', '=', 'mrp.production')]"/>
     <field name="trigger">on_create_or_write</field>
+    <!-- Clear-DB runs this on create only (trigger field create_date); lost in the
+         port, so it ran on every write. -->
+    <field name="trigger_field_ids" eval="[(6, 0, [ref('mrp.field_mrp_production__create_date')])]"/>
     <field name="active" eval="True"/>
     <field name="action_server_ids" eval="[(6, 0, [ref('action_proj_mark_as_done_validation')])]"/>
   </record>
