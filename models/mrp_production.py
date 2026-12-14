@@ -334,17 +334,65 @@ class MrpProduction(models.Model):
             ):
                 continue
             if rec.lot_producing_id not in rec.jin_batch_serial_ids:
-                raise UserError(
-                    _(
-                        "%(mo)s cannot produce serial number %(lot)s: a mass-produced "
-                        "order must produce one of the serial numbers generated for "
-                        "batch %(batch)s that no other order has used. Select one of "
-                        "them in Lot/Serial Number.",
-                        mo=rec.name,
-                        lot=rec.lot_producing_id.name,
-                        batch=rec.original_mo or rec.name,
-                    )
+                raise UserError(rec._jin_batch_serial_error())
+
+    def _jin_batch_serial_error(self):
+        """Why this order's serial is refused, with the serials it may use."""
+        self.ensure_one()
+        lot = self.lot_producing_id
+        batch = self.original_mo or self.name
+        if lot not in self._jin_batch_lots():
+            reason = _(
+                "it was not generated for batch %(batch)s", batch=batch
+            )
+        else:
+            other = (
+                self.env["mrp.production"]
+                .sudo()
+                .search(
+                    [
+                        ("lot_producing_id", "=", lot.id),
+                        ("state", "!=", "cancel"),
+                        ("id", "!=", self._origin.id),
+                    ],
+                    limit=1,
                 )
+            )
+            if other:
+                reason = _(
+                    "it is already the serial of %(other)s", other=other.name
+                )
+            else:
+                reason = _("it is already in stock or in a done stock move")
+        free = self.jin_batch_serial_ids
+        if free:
+            names = ", ".join(free[:5].mapped("name"))
+            if len(free) > 5:
+                names += ", ..."
+            todo = _(
+                "Select one of the %(count)s unused serial number(s) of batch "
+                "%(batch)s in Lot/Serial Number (%(names)s), then mark the order as "
+                "done again.",
+                count=len(free),
+                batch=batch,
+                names=names,
+            )
+        else:
+            todo = _(
+                "Batch %(batch)s has no unused serial number left: generate more with "
+                "Mass Produce Serial Nos on the original order, then mark this order "
+                "as done again.",
+                batch=batch,
+            )
+        return _(
+            "%(mo)s cannot produce serial number %(lot)s: %(reason)s. A "
+            "mass-produced order must produce one of its batch's unused serial "
+            "numbers. %(todo)s",
+            mo=self.name,
+            lot=lot.name,
+            reason=reason,
+            todo=todo,
+        )
 
     def _jin_release_unused_serials(self, only_closed_batches=True):
         """Delete the batch serials nothing used once the batch is closed.
