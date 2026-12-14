@@ -8,8 +8,17 @@
         <field name="inherit_id" ref="mrp_workorder.mrp_workorder_view_form_tablet"/>
         <field name="arch" type="xml">
             <data>
+                <!-- Mass-produced batch: only the batch's serials not yet used by another
+                     order (backorders' serials point to the first order of the batch) -->
                 <xpath expr="//field[@name='finished_lot_id']" position="attributes">
-                    <attribute name="domain">[('product_id', '=', product_id),('production_id', '=', production_id)]</attribute>
+                    <attribute name="domain">[('id', 'in', jin_batch_serial_ids)] if mass_produced else [('product_id', '=', product_id)]</attribute>
+                </xpath>
+                <xpath expr="//field[@name='finished_lot_id']" position="after">
+                    <field name="mass_produced" invisible="1"/>
+                    <field name="jin_batch_serial_ids" invisible="1"/>
+                </xpath>
+                <xpath expr="//button[@name='action_generate_serial']" position="attributes">
+                    <attribute name="invisible">finished_lot_id or mass_produced</attribute>
                 </xpath>
             </data>
         </field>
@@ -45,7 +54,7 @@
     <!-- STRIPPED malformed xpath comment block -->
     
     <xpath expr="//field[@name='finished_lot_id']" position="attributes">
-    <attribute name="domain">[('product_id', '=', product_id),('production_id', '=', production_id)]</attribute>
+    <attribute name="domain">[('id', 'in', jin_batch_serial_ids)] if mass_produced else [('product_id', '=', product_id)]</attribute>
   </xpath>
   </data>
       </field>

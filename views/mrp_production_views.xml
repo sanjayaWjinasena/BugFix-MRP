@@ -32,6 +32,7 @@
                     <field name="finished_products_location_updated" invisible="1"/>
                     <field name="source_validate" invisible="1"/>
                     <field name="mass_produced" invisible="1"/>
+                    <field name="jin_batch_serial_ids" invisible="1"/>
                     <field name="tracked_item" invisible="1"/>
                     <field name="serial_cancelled" invisible="1"/>
                     <field name="temp_location" invisible="1"/>
@@ -248,11 +249,14 @@
                 <attribute name="options">{"no_create":true}</attribute>
               </xpath>
               <xpath expr="//field[@name='lot_producing_id']" position="attributes">
-                <attribute name="domain">[('production_order', '=', original_mo)]</attribute>
+                <!-- Mass-produced batch: only this batch's serials not yet used by another order -->
+                <attribute name="domain">[('id', 'in', jin_batch_serial_ids)] if mass_produced else [('product_id', '=', product_id), ('company_id', 'in', [company_id, False])]</attribute>
                 <attribute name="options">{"no_create":true}</attribute>
               </xpath>
               <xpath expr="//button[@name='action_generate_serial']" position="attributes">
                 <attribute name="studio_approval">True</attribute>
+                <!-- A mass-produced batch uses only the serials generated for it -->
+                <attribute name="invisible">product_tracking in ('none', False) or lot_producing_id or mass_produced</attribute>
               </xpath>
               <xpath expr="//form[1]/sheet[1]/group[1]/group[@name='group_extra_info']/label[1]" position="before">
                 <field name="create_uid"/>
