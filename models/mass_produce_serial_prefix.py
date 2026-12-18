@@ -1,17 +1,16 @@
-"""Batch serial popup (Mass Produce Serial Nos): choosing the serial prefix.
+"""Batch serial popup (Mass Produce Serial Nos): the serial prefix.
 
-- Existing Prefix: a dropdown of this company's serial prefixes (letters compared
-  ignoring case). Choosing one fills Serial No Prefix (then read-only) and continues
-  that prefix's numbering after its last serial.
-- Serial No Prefix typed by hand must be a new prefix: an existing one (ignoring case)
-  is refused with "select it in Existing Prefix".
-- A new prefix starts at the Starting Serial No the user enters (1, 10, 100, ...).
+The user types the prefix in Serial No Prefix:
+- a prefix this company already used (letters compared ignoring case, no wildcards)
+  continues its numbering: Starting Serial No = its highest number + 1, read-only;
+  the prefix is written as already used (same spelling as the existing serials);
+- a new prefix starts at the Starting Serial No the user enters (1, 10, 100, ...).
 
 Replaces the Studio automation "Mass Produce Serial Nos - Find Last", which matched
 prefixes with =ilike ("_" is a wildcard there, so JMC_ also matched JMC-).
 """
 
-from odoo import _, api, fields, models
+from odoo import _, api, models
 from odoo.exceptions import UserError
 
 DEFAULT_SEQUENCE_SIZE = 4
@@ -19,13 +18,6 @@ DEFAULT_SEQUENCE_SIZE = 4
 
 class MassProduceSerial(models.Model):
     _inherit = "mass_produce_serial"
-
-    existing_prefix = fields.Selection(
-        selection="_jin_existing_prefix_selection",
-        string="Existing Prefix",
-        help="Continue the numbering of a prefix already used by this company's "
-        "serial numbers. Leave empty to type a new prefix.",
-    )
 
     # ------------------------------------------------------------------ prefixes
     @api.model
@@ -46,11 +38,6 @@ class MassProduceSerial(models.Model):
             if spelling.strip():
                 variants.setdefault(spelling.strip().lower(), []).append(spelling)
         return variants
-
-    @api.model
-    def _jin_existing_prefix_selection(self):
-        prefixes = {key.upper() for key in self._jin_prefix_variants(self.env.company)}
-        return [(prefix, prefix) for prefix in sorted(prefixes)]
 
     def _jin_company(self):
         self.ensure_one()
@@ -78,8 +65,9 @@ class MassProduceSerial(models.Model):
 
     def _jin_apply_prefix(self):
         """Prefix Status, Sequence Size, Starting Serial No and Last Used Serial No
-        from the prefix (what "Find Last" did, with an exact case-insensitive match).
-        A new prefix keeps the Starting Serial No the user entered."""
+        from the typed prefix. An existing prefix continues after its highest number
+        (and takes the existing spelling); a new prefix keeps the Starting Serial No
+        the user entered."""
         for rec in self:
             company = rec._jin_company()
             vals = {
@@ -97,6 +85,8 @@ class MassProduceSerial(models.Model):
                     starting_serial_no=last.starting_serial_no + 1,
                     last_serial_no_id=last.id,
                 )
+                if rec.serial_no_prefix != last.serial_no_prefix:
+                    vals["serial_no_prefix"] = last.serial_no_prefix
             elif prefix:
                 vals.update(
                     prefix_status="New",
@@ -111,52 +101,20 @@ class MassProduceSerial(models.Model):
                 vals["starting_serial_no"] = 1
             rec.update(vals)
 
-    # ------------------------------------------------------------------ onchanges
-    @api.onchange("existing_prefix")
-    def _onchange_jin_existing_prefix(self):
-        for rec in self:
-            rec.serial_no_prefix = rec.existing_prefix or False
-            rec._jin_apply_prefix()
-
     @api.onchange("serial_no_prefix")
     def _onchange_jin_serial_no_prefix(self):
-        for rec in self:
-            prefix = (rec.serial_no_prefix or "").strip()
-            if (
-                prefix
-                and not rec.existing_prefix
-                and rec._jin_last_serial(rec._jin_company(), prefix)
-            ):
-                rec.serial_no_prefix = False
-                rec._jin_apply_prefix()
-                return {
-                    "warning": {
-                        "title": _("Prefix already exists"),
-                        "message": _(
-                            "Prefix %(prefix)s is already used: select it in "
-                            "Existing Prefix to continue its numbering.",
-                            prefix=prefix.upper(),
-                        ),
-                    }
-                }
-            rec._jin_apply_prefix()
+        self._jin_apply_prefix()
 
     # ------------------------------------------------------------------ Generate
     def _jin_check_prefix(self):
-        """Called by the Generate button before the serials are made."""
+        """Called by the Generate button before the serials are made: an existing
+        prefix is brought up to its current highest number + 1 (serials may have been
+        made since the popup opened); a new prefix needs a Starting Serial No of 1 or
+        more."""
         for rec in self:
-            prefix = (rec.serial_no_prefix or "").strip()
-            if not prefix:
-                raise UserError(_("Enter a new prefix or select an Existing Prefix."))
-            if not rec.existing_prefix and rec._jin_last_serial(
-                rec._jin_company(), prefix
-            ):
-                raise UserError(
-                    _(
-                        "Prefix %(prefix)s is already used: select it in Existing "
-                        "Prefix to continue its numbering.",
-                        prefix=prefix.upper(),
-                    )
-                )
-            if rec.starting_serial_no < 1:
+            if not (rec.serial_no_prefix or "").strip():
+                raise UserError(_("Enter the Serial No Prefix."))
+            if rec._jin_last_serial(rec._jin_company(), rec.serial_no_prefix):
+                rec._jin_apply_prefix()
+            elif rec.starting_serial_no < 1:
                 raise UserError(_("Starting Serial No must be 1 or more."))
