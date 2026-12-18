@@ -14,10 +14,11 @@
                   <field name="production_id" options="{'no_open': true}" readonly="True"/>
                   <field name="product_id" options="{'no_open': true}" readonly="True"/>
                   <field name="product_qty" options="{'no_open': true}" readonly="True"/>
-                  <field name="serial_no_prefix" style="text-transform: uppercase;" readonly="generated == True" required="True"/>
+                  <field name="existing_prefix" readonly="generated == True"/>
+                  <field name="serial_no_prefix" style="text-transform: uppercase;" readonly="generated == True or existing_prefix" required="True" force_save="1" help="A new prefix. To continue a prefix already used, select it in Existing Prefix."/>
                   <field name="prefix_status" force_save="1" readonly="True"/>
                   <field name="sequence_size" force_save="1" readonly="True" required="True"/>
-                  <field name="starting_serial_no" force_save="1" readonly="True" required="True"/>
+                  <field name="starting_serial_no" force_save="1" readonly="generated == True or prefix_status != 'New'" invisible="not serial_no_prefix" required="True" help="New prefix: the first number (1, 10, 100, ...). Existing prefix: continues after its last serial."/>
                   <field name="last_serial_no_id" options="{'no_open': true}" force_save="1" readonly="True"/>
                   <field name="generated" options="{'no_open': true}" invisible="1"/>
                 </group>

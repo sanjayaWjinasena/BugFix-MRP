@@ -9,6 +9,7 @@ from . import material_request_m_line_af405
 from . import material_request_m_stage
 from . import material_request_m_tag
 from . import mass_produce_serial
+from . import mass_produce_serial_prefix
 from . import mass_produce_serial_line
 from . import mrp_bom_general_cost
 from . import mrp_bom_labour_cost

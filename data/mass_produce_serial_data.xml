@@ -49,6 +49,7 @@ if record.serial_no_prefix:
     <field name="state">code</field>
     <field name="usage">ir_actions_server</field>
     <field name="code"><![CDATA[if record.product_id:
+  record._jin_check_prefix()
   company_id = env.context.get('allowed_company_ids', [env.user.company_id.id])[0]
   company = env['res.company'].browse(company_id)
 
@@ -184,9 +185,11 @@ if record.serial_no_prefix:
    
   ]]></field>
   </record>
+  <!-- Replaced by models/mass_produce_serial_prefix.py (Existing Prefix dropdown, exact
+       case-insensitive prefix match; this action matched with =ilike, "_" being a wildcard) -->
   <record id="base_automation_45_mass_produce_serial_nos_find_last" model="base.automation">
     <field name="name">Mass Produce Serial Nos - Find Last</field>
-    <field name="active" eval="True"/>
+    <field name="active" eval="False"/>
     <field name="model_id" search="[('model', '=', 'mass_produce_serial')]"/>
     <field name="trigger">on_change</field>
     <field name="on_change_field_ids" eval="[(6, 0, [ref('BugFix-MRP.field_mass_produce_serial__serial_no_prefix')])]"/>
