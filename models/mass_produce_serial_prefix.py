@@ -57,8 +57,9 @@ class MassProduceSerial(models.Model):
         return self.accounting_company_id or self.env.company
 
     def _jin_last_serial(self, company, prefix):
-        """The company's last serial number with this prefix (letters compared
-        ignoring case, no wildcards), or an empty recordset."""
+        """The company's serial number with this prefix and the highest number
+        (letters compared ignoring case, no wildcards), or an empty recordset: an
+        existing prefix continues after it, so numbering never goes backwards."""
         spellings = self._jin_prefix_variants(company).get(prefix.strip().lower())
         if not spellings:
             return self.env["stock.lot"]
@@ -70,7 +71,7 @@ class MassProduceSerial(models.Model):
                     ("serial_no_prefix", "in", spellings),
                     ("company_id", "=", company.id),
                 ],
-                order="id desc",
+                order="starting_serial_no desc, id desc",
                 limit=1,
             )
         )
