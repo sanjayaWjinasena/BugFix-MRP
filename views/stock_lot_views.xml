@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Bug sheet, Manufacturing, 21/Dec: serials of a cancelled manufacturing order are
+         kept and marked Cancelled. Ribbon at the start of the sheet. -->
+    <record id="stock_lot_form_cancelled" model="ir.ui.view">
+        <field name="name">stock.lot.form: cancelled serial</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/div[hasclass('oe_title')]" position="before">
+                <field name="cancelled" invisible="1"/>
+                <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="not cancelled"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="stock_lot_tree_cancelled" model="ir.ui.view">
+        <field name="name">stock.lot.tree: cancelled serial</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.view_production_lot_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//tree" position="attributes">
+                <attribute name="decoration-muted">cancelled</attribute>
+            </xpath>
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="cancelled" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="stock_lot_search_cancelled" model="ir.ui.view">
+        <field name="name">stock.lot.search: cancelled serial</field>
+        <field name="model">stock.lot</field>
+        <field name="inherit_id" ref="stock.search_product_lot_filter"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <filter name="cancelled" string="Cancelled" domain="[('cancelled', '=', True)]"/>
+                <filter name="not_cancelled" string="Not Cancelled" domain="[('cancelled', '=', False)]"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

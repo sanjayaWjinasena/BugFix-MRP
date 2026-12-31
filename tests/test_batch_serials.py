@@ -63,9 +63,11 @@ class TestBatchSerials(TransactionCase):
         # lot1 is the serial being produced by the first order
         self.assertEqual(second.jin_batch_serial_ids, lot2 | lot3)
         # a serial in stock is used too
-        location = self.env["stock.warehouse"].search(
-            [("company_id", "=", self.company.id)], limit=1
-        ).lot_stock_id
+        location = (
+            self.env["stock.warehouse"]
+            .search([("company_id", "=", self.company.id)], limit=1)
+            .lot_stock_id
+        )
         self.env["stock.quant"]._update_available_quantity(
             self.product, location, 1, lot_id=lot3
         )
@@ -94,10 +96,12 @@ class TestBatchSerials(TransactionCase):
         second = self._production()
         second.write({"mass_produced": True, "original_mo": first.original_mo})
         second.action_cancel()
-        # the first order is still open: nothing is deleted
-        self.assertEqual(lots.exists(), lots)
+        # the first order is still open: nothing is cancelled
+        self.assertFalse(any(lots.mapped("cancelled")))
         first.action_cancel()
-        self.assertFalse(lots.exists())
+        # kept, marked Cancelled (bug sheet, Manufacturing, 21/Dec)
+        self.assertEqual(lots.exists(), lots)
+        self.assertTrue(all(lots.mapped("cancelled")))
 
     def test_cancel_serial_nos(self):
         production = self._production()
@@ -105,6 +109,31 @@ class TestBatchSerials(TransactionCase):
         lots = self._lot("BS-30", production) | self._lot("BS-31", production)
         production.lot_producing_id = lots[0]
         production._jin_cancel_serial_nos()
-        self.assertFalse(lots.exists())
+        self.assertEqual(lots.exists(), lots)
+        self.assertTrue(all(lots.mapped("cancelled")))
         self.assertTrue(production.serial_cancelled)
         self.assertFalse(production.mass_produced)
+
+    def test_cancelled_order_cancels_its_serial(self):
+        """A cancelled normal order: the serial created for it is kept, Cancelled."""
+        production = self._production()
+        lot = self._lot("NS-1", production)
+        production.lot_producing_id = lot
+        production.action_cancel()
+        self.assertTrue(lot.exists())
+        self.assertTrue(lot.cancelled)
+
+    def test_cancelled_backorder_serial_not_offered_again(self):
+        """A cancelled backorder of a batch cancels its serial; the batch's other
+        orders are no longer offered it."""
+        first = self._production()
+        first.mass_produced = True
+        lot1, lot2 = self._lot("BS-40", first), self._lot("BS-41", first)
+        second = self._production()
+        second.write({"mass_produced": True, "original_mo": first.original_mo})
+        second.lot_producing_id = lot2
+        second.action_cancel()
+        self.assertTrue(lot2.cancelled)
+        self.assertFalse(lot1.cancelled)
+        first.invalidate_recordset(["jin_batch_serial_ids"])
+        self.assertEqual(first.jin_batch_serial_ids, lot1)

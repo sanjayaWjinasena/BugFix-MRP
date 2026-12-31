@@ -2,7 +2,7 @@
     # upgrade-testing branch: data files below are commented out - this branch installs
     # functions only, no data is seeded.
     "name": "Jinasena : Module : MRP",
-    "version": "17.0.0.0.77",
+    "version": "17.0.0.0.78",
     "summary": "Studio-to-Python port for BugFix-MRP",
     "author": "Jinasena Agricultural Machinery (Pvt) Ltd.",
     "category": "Manufacturing",
@@ -238,6 +238,8 @@
         "views/mrp_bom_overhead_cos_views.xml",
         "views/material_request_m_line_af405_views.xml",
         "views/bugfix_mrp_menus.xml",
+        # 17.0.0.0.78: cancelled serial numbers (bug sheet, Manufacturing, 21/Dec)
+        "views/stock_lot_views.xml",
     ],
     "post_init_hook": "post_init_hook",
     "application": True,
