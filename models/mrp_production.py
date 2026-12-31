@@ -310,7 +310,10 @@ class MrpProduction(models.Model):
             move_line_domain.append(("state", "=", "done"))
         quant_domain = [("lot_id", "in", lots.ids), ("quantity", ">", 0)]
         used_ids = set(
-            self.env["mrp.production"].sudo().search(production_domain).lot_producing_id.ids
+            self.env["mrp.production"]
+            .sudo()
+            .search(production_domain)
+            .lot_producing_id.ids
             + self.env["stock.move.line"].sudo().search(move_line_domain).lot_id.ids
             + self.env["stock.quant"].sudo().search(quant_domain).lot_id.ids
         )
@@ -319,7 +322,8 @@ class MrpProduction(models.Model):
     @api.depends("mass_produced", "original_mo", "product_id", "company_id")
     def _compute_jin_batch_serial_ids(self):
         for rec in self:
-            lots = rec._jin_batch_lots()
+            # cancelled serials are kept for their numbers but never offered again
+            lots = rec._jin_batch_lots().filtered(lambda lot: not lot.cancelled)
             rec.jin_batch_serial_ids = lots - rec._jin_used_lots(
                 lots, exclude_productions=rec._origin
             )
@@ -341,10 +345,10 @@ class MrpProduction(models.Model):
         self.ensure_one()
         lot = self.lot_producing_id
         batch = self.original_mo or self.name
-        if lot not in self._jin_batch_lots():
-            reason = _(
-                "it was not generated for batch %(batch)s", batch=batch
-            )
+        if lot.cancelled:
+            reason = _("it is cancelled (its manufacturing order was cancelled)")
+        elif lot not in self._jin_batch_lots():
+            reason = _("it was not generated for batch %(batch)s", batch=batch)
         else:
             other = (
                 self.env["mrp.production"]
@@ -359,9 +363,7 @@ class MrpProduction(models.Model):
                 )
             )
             if other:
-                reason = _(
-                    "it is already the serial of %(other)s", other=other.name
-                )
+                reason = _("it is already the serial of %(other)s", other=other.name)
             else:
                 reason = _("it is already in stock or in a done stock move")
         free = self.jin_batch_serial_ids
@@ -395,13 +397,15 @@ class MrpProduction(models.Model):
         )
 
     def _jin_release_unused_serials(self, only_closed_batches=True):
-        """Delete the batch serials nothing used once the batch is closed.
+        """Cancel the batch serials nothing used once the batch is closed.
 
         Per mass-produced, serial-tracked order: when no order of its batch (same
         Original MO, product and company) is still open (or always, with
-        ``only_closed_batches=False``), unlink the batch's serials that have no stock
-        move line, no stock and are not the serial being produced by a
-        non-cancelled order. Returns the number of serials deleted.
+        ``only_closed_batches=False``), mark Cancelled the batch's serials that have
+        no stock move line, no stock and are not the serial being produced by a
+        non-cancelled order. They are kept, not deleted (bug sheet, Manufacturing,
+        21/Dec): deleting 002 after 003 exists left a gap that could be filled again.
+        Returns the number of serials cancelled.
         """
         released = 0
         seen = set()
@@ -443,14 +447,20 @@ class MrpProduction(models.Model):
                     ]
                 )
             )
+            lots = lots.filtered(lambda lot: not lot.cancelled)
             unused = lots - self._jin_used_lots(lots, any_move_line=True)
             if not unused:
                 continue
             names = unused.mapped("name")
-            unused.unlink()
+            unused._jin_mark_cancelled(
+                _(
+                    "Cancelled: not used when batch %(batch)s closed.",
+                    batch=rec.original_mo,
+                )
+            )
             released += len(names)
             _logger.info(
-                "BugFix-MRP: batch %s (%s): deleted %s unused serial(s): %s",
+                "BugFix-MRP: batch %s (%s): cancelled %s unused serial(s): %s",
                 rec.original_mo,
                 rec.product_id.display_name,
                 len(names),
@@ -459,7 +469,7 @@ class MrpProduction(models.Model):
         return released
 
     def _jin_cancel_serial_nos(self):
-        """Cancel Serial Nos button: delete the unused serials of the batch."""
+        """Cancel Serial Nos button: cancel (keep) the unused serials of the batch."""
         for rec in self:
             if rec.state == "draft" and rec.lot_producing_id in rec._jin_batch_lots():
                 rec.lot_producing_id = False
@@ -470,8 +480,39 @@ class MrpProduction(models.Model):
                 vals["mass_produced"] = False
             rec.write(vals)
 
+    def _jin_cancel_order_serials(self):
+        """Bug sheet, Manufacturing, 21/Dec: the serial of a cancelled order
+        (normal or backorder, mass-produced or not) is marked Cancelled and kept,
+        when nothing else used it: no done move, no stock, not produced by another
+        open order. For a normal order only a serial created for it counts (Production
+        Order = this order, or created after the order); a serial picked from
+        existing stock-free serials keeps its state."""
+        for rec in self.filtered(
+            lambda mo: mo.state == "cancel" and mo.product_id.tracking == "serial"
+        ):
+            lot = rec.lot_producing_id
+            if not lot or lot.cancelled:
+                continue
+            if rec.mass_produced:
+                ours = lot in rec._jin_batch_lots()
+            else:
+                ours = lot.production_id == rec or (
+                    lot.create_date
+                    and rec.create_date
+                    and lot.create_date >= rec.create_date
+                )
+            if not ours or self._jin_used_lots(lot, any_move_line=False):
+                continue
+            lot._jin_mark_cancelled(
+                _("Cancelled: manufacturing order %(mo)s was cancelled.", mo=rec.name)
+            )
+            _logger.info(
+                "BugFix-MRP: %s cancelled: serial %s cancelled", rec.name, lot.name
+            )
+
     def action_cancel(self):
         res = super().action_cancel()
+        self._jin_cancel_order_serials()
         self._jin_release_unused_serials()
         return res
 
